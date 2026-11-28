@@ -10,8 +10,10 @@ import discord
 from discord.ext import commands
 from utils.storage import load_config, AccountStore
 from utils.theme import UI
+from utils.licensing import verify_key, LicenseError
 
 init(autoreset=True)
+
 
 class NovaBot(commands.Bot):
     def __init__(self, account_num: int, prefix: str, owner_id: str | None, license_key: str):
@@ -66,7 +68,7 @@ class NovaBot(commands.Bot):
             asyncio.create_task(self._license_watcher())
 
         print(
-            f"{Fore.GREEN}[Account {self.account_num}] Online as {self.user} "
+            f"{Fore.GREEN}[Nova Selfbot 5.3] Online as {self.user} "
             f"(ID: {self.user.id}) | Plan: {self.license_claims['plan'].upper()} "
             f"| Guilds: {len(self.guilds)} | Prefix: {self.command_prefix}{Style.RESET_ALL}"
         )
@@ -148,11 +150,13 @@ class NovaBot(commands.Bot):
         except Exception:
             pass
 
+
 def register_core(bot: NovaBot):
     @bot.command(name="restart")
     async def restart_cmd(ctx: commands.Context):
-        await ctx.send(UI.status("Restarting bot system..."), delete_after=3)
+        await ctx.send(UI.status("Restarting Nova Selfbot 5.3..."), delete_after=3)
         os.execv(sys.executable, [sys.executable] + sys.argv)
+
 
 async def run_account(account_num: int, token: str, prefix: str, owner_id: str | None, license_key: str):
     try:
@@ -167,26 +171,16 @@ async def run_account(account_num: int, token: str, prefix: str, owner_id: str |
     except discord.LoginFailure:
         print(f"{Fore.RED}[Account {account_num}] Invalid Discord token in config.json{Style.RESET_ALL}")
 
+
 async def main():
     cfg = load_config()
     prefix = cfg.get("prefix", ".")
     t1 = cfg.get("token_1", "").strip()
-    t2 = cfg.get("token_2", "").strip()
-    tasks = []
-
-    if t1 and t1 != "YOUR_ACCOUNT_1_TOKEN":
-        tasks.append(run_account(1, t1, prefix, cfg.get("user_id_1"), cfg.get("license_key_1", "")))
-    else:
+    if not t1 or t1 == "PASTE_YOUR_DISCORD_TOKEN_HERE":
         print(f"{Fore.RED}[ERROR] Configure token_1 in config.json first.{Style.RESET_ALL}")
         return
+    await run_account(1, t1, prefix, cfg.get("user_id_1"), cfg.get("license_key_1", ""))
 
-    if t2:
-        tasks.append(run_account(2, t2, prefix, cfg.get("user_id_2"), cfg.get("license_key_2", "")))
-        print(f"{Fore.YELLOW}[INFO] Dual Account Mode Active{Style.RESET_ALL}")
-    else:
-        print(f"{Fore.CYAN}[INFO] Single Account Mode Active{Style.RESET_ALL}")
-
-    await asyncio.gather(*tasks)
 
 if __name__ == "__main__":
     try:
