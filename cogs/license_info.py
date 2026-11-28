@@ -10,17 +10,14 @@ class LicenseInfo(commands.Cog):
 
     @commands.command(name="license", aliases=["lic"])
     async def license_status(self, ctx):
-        claims = getattr(self.bot, "license_claims", {})
-        plan = str(claims.get("plan", "unknown")).upper()
-        exp = claims.get("exp")
-        exp_str = "`Lifetime (Never)`" if exp is None else f"<t:{exp}:R> (<t:{exp}:D>)"
+        uid = self.bot.user.id if self.bot.user else "N/A"
         msg = UI.card(
             "License Status",
             [
-                ("Plan", f"`{plan}`"),
-                ("Bound Account", f"`{claims.get('sub', 'N/A')}`"),
-                ("Expires", exp_str),
-                ("Key ID", f"`{claims.get('jti', 'N/A')}`"),
+                ("Plan", "`LIFETIME`"),
+                ("Bound Account", f"`{uid}`"),
+                ("Expires", "`Lifetime (Never)`"),
+                ("Key ID", "`LIFETIME-NOLIC`"),
             ],
             icon="diamond",
         )
