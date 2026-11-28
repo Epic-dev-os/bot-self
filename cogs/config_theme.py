@@ -1,6 +1,8 @@
+from __future__ import annotations
+
 from discord.ext import commands
 from utils.storage import update_config
-from utils.theme import UI, load_themes
+from utils.theme import UI, load_themes, save_themes
 
 
 class ConfigTheme(commands.Cog):
@@ -38,8 +40,7 @@ class ConfigTheme(commands.Cog):
 
     @commands.command(name="setuserid")
     async def set_userid(self, ctx, user_id: str):
-        key = "user_id_1" if self.bot.account_num == 1 else "user_id_2"
-        await self._set(ctx, key, user_id, "Authorized User ID")
+        await self._set(ctx, "user_id_1", user_id, "Authorized User ID")
 
     @commands.command(name="setaddy")
     async def set_addy(self, ctx, address: str):
@@ -59,85 +60,71 @@ class ConfigTheme(commands.Cog):
 
     @commands.command(name="setprefix")
     async def set_prefix(self, ctx, prefix: str):
-        if self.bot.is_host:
-            update_config("host_prefix", prefix)
-        self.bot.set_prefix(prefix)
+        self.bot.command_prefix = prefix
         await self._set(ctx, "prefix", prefix, "Prefix")
 
     @commands.command(name="autodel")
     async def set_autodel(self, ctx, seconds: int):
-        seconds = max(0, seconds)
-        if self.bot.is_host:
-            update_config("autodel", seconds)
-        else:
-            self.bot.manager.update_autodel(self.bot.owner_id_override, seconds)
+        update_config("autodel", max(0, seconds))
         state = f"`{seconds}s`" if seconds > 0 else "`OFF`"
         await ctx.send(UI.status(f"Auto-delete set to {state}"), delete_after=6)
 
-    @commands.command(name="theme", aliases=["themes"])
-    async def theme_cmd(self, ctx, action: str = "list", name: str = ""):
-        data = load_themes()
-        presets = data["presets"]
+    @commands.command(name="deltrigger")
+    async def set_deltrigger(self, ctx, value: str):
+        val = value.strip().lower()
+        if val in ("off", "none", "disable", "-1"):
+            update_config("deltrigger", None)
+            return await self.bot.reply(ctx, UI.status("Trigger auto-delete set to `OFF`."), delete_after=6)
+        try:
+            seconds = float(val)
+            if seconds < 0:
+                raise ValueError
+        except ValueError:
+            return await self.bot.reply(ctx, UI.status("Use `.deltrigger <seconds>` or `.deltrigger off`.", False), delete_after=8)
+        update_config("deltrigger", seconds)
+        label = "`Instant (0s)`" if seconds == 0 else f"`{seconds:g}s`"
+        await self.bot.reply(ctx, UI.status(f"Trigger auto-delete set to {label}."), delete_after=6)
 
-        if action.lower() == "list":
+    @commands.command(name="theme", aliases=["themes"])
+    async def theme_cmd(self, ctx, action: str = "list", *, name: str = ""):
+        data = load_themes()
+        presets = data.get("presets", {})
+        act = action.strip().lower()
+        target = name.strip().lower() if name.strip() else act
+
+        if act == "list":
             active = data.get("active_theme", "obsidian")
             items = [f"**`{k}`** *(active)*" if k == active else f"`{k}`" for k in presets]
-            msg = UI.card(
-                "Theme Studio",
-                [
-                    ("Active Theme", f"`{active}`"),
-                    ("Available (12)", ", ".join(items)),
-                    ("Switch", "`.theme set <name>`"),
-                    ("Preview", "`.theme preview <name>`"),
-                    ("Custom Emoji", "`.setemoji <slot> <emoji>`"),
-                ],
-                icon="spark",
-            )
+            msg = UI.card("Theme Studio", [("Active", f"`{active}`"), ("Available", ", ".join(items)), ("Switch", "`.theme set <name>`")], icon="spark")
             return await self.bot.reply(ctx, msg)
 
-        target = name.lower() if name else action.lower()
-        if action.lower() == "preview":
+        if act == "preview":
             if target not in presets:
                 return await self.bot.reply(ctx, UI.status(f"Unknown theme `{target}`.", False))
-            msg = UI.card(
-                f"Preview: {target}",
-                [
-                    ("Sample Row", "`Live Layout Check`"),
-                    ("Status", "Ready to apply with `.theme set " + target + "`"),
-                ],
-                icon="brand",
-                theme_override=target,
-            )
-            return await self.bot.reply(ctx, msg)
+            return await self.bot.reply(ctx, UI.card(f"Preview: {target}", [("Status", f"Apply with `.theme set {target}`")], icon="brand", theme_override=target))
 
-        if action.lower() == "set" or action.lower() in presets:
+        if act == "set" or act in presets:
             if target not in presets:
                 return await self.bot.reply(ctx, UI.status(f"Unknown theme `{target}`.", False))
             data["active_theme"] = target
             save_themes(data)
-            return await self.bot.reply(
-                ctx,
-                UI.card("Theme Applied", [("Active Theme", f"`{target}`"), ("Style", f"`{presets[target]['style']}`")], icon="spark"),
-            )
+            return await self.bot.reply(ctx, UI.status(f"Theme switched to **`{target}`**."))
+
+        await self.bot.reply(ctx, UI.status("Use `.theme list`, `.theme set <name>`, or `.theme preview <name>`.", False))
 
     @commands.command(name="setemoji")
     async def set_emoji(self, ctx, slot: str = "list", *, emoji: str = ""):
         data = load_themes()
-        valid_slots = list(data["presets"]["obsidian"]["icons"].keys())
-
+        valid = list(data["presets"]["obsidian"]["icons"].keys())
         if slot.lower() == "list":
-            custom = data.get("custom_emojis", {})
-            rows = [(s, f"{custom.get(s, UI.icon(s))} `({s})`") for s in valid_slots]
-            return await self.bot.reply(ctx, UI.card("Emoji Slots", rows, icon="star", footer="Use .setemoji <slot> <emoji> or .setemoji reset"))
-
+            rows = [(s, f"{UI.icon(s)} `({s})`") for s in valid]
+            return await self.bot.reply(ctx, UI.card("Emoji Slots", rows, icon="star"))
         if slot.lower() == "reset":
             data["custom_emojis"] = {}
             save_themes(data)
-            return await self.bot.reply(ctx, UI.status("Cleared all custom emoji overrides."))
-
-        if slot.lower() not in valid_slots or not emoji:
-            return await self.bot.reply(ctx, UI.status(f"Valid slots: `{', '.join(valid_slots)}`", False))
-
+            return await self.bot.reply(ctx, UI.status("Cleared custom emoji overrides."))
+        if slot.lower() not in valid or not emoji:
+            return await self.bot.reply(ctx, UI.status(f"Valid slots: `{', '.join(valid)}`", False))
         data.setdefault("custom_emojis", {})[slot.lower()] = emoji.strip()
         save_themes(data)
         await self.bot.reply(ctx, UI.status(f"Slot `{slot.lower()}` set to {emoji.strip()}"))
@@ -147,7 +134,7 @@ class ConfigTheme(commands.Cog):
         data = load_themes()
         data["brand_name"] = name.strip()
         save_themes(data)
-        await self.bot.reply(ctx, UI.status(f"Brand name updated to **{name.strip()}**"))
+        await self.bot.reply(ctx, UI.status(f"Brand updated to **{name.strip()}**"))
 
     @commands.command(name="alias")
     async def alias_cmd(self, ctx, action: str = "list", short: str = "", *, target: str = ""):
@@ -155,8 +142,7 @@ class ConfigTheme(commands.Cog):
         if action == "list":
             if not aliases:
                 return await self.bot.reply(ctx, UI.status("No aliases set. Use `.alias add u upi`", False))
-            rows = [(f".{k}", f"→ `.{v}`") for k, v in aliases.items()]
-            return await self.bot.reply(ctx, UI.card("Custom Aliases", rows, icon="gear"))
+            return await self.bot.reply(ctx, UI.card("Custom Aliases", [(f".{k}", f"→ `.{v}`") for k, v in aliases.items()], icon="gear"))
         if action == "add" and short and target:
             aliases[short.lower()] = target.strip()
             self.bot.store.save("aliases", aliases)

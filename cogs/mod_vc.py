@@ -1,6 +1,6 @@
+from __future__ import annotations
+
 import asyncio
-import io
-import aiohttp
 import discord
 from discord.ext import commands
 from utils.theme import UI
@@ -9,173 +9,217 @@ from utils.theme import UI
 class ModVC(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.hook_stop = False
-
-    @commands.command(name="ban")
-    async def ban(self, ctx, member: discord.Member, *, reason: str = "No reason"):
-        await member.ban(reason=reason)
-        await self.bot.reply(ctx, UI.status(f"Banned `{member}` ({reason})"))
-
-    @commands.command(name="kick")
-    async def kick(self, ctx, member: discord.Member, *, reason: str = "No reason"):
-        await member.kick(reason=reason)
-        await self.bot.reply(ctx, UI.status(f"Kicked `{member}` ({reason})"))
-
-    @commands.command(name="banid")
-    async def banid(self, ctx, user_id: int):
-        await ctx.guild.ban(discord.Object(id=user_id))
-        await self.bot.reply(ctx, UI.status(f"Banned ID `{user_id}`"))
-
-    @commands.command(name="unban")
-    async def unban(self, ctx, user_id: int):
-        await ctx.guild.unban(discord.Object(id=user_id))
-        await self.bot.reply(ctx, UI.status(f"Unbanned ID `{user_id}`"))
-
-    @commands.command(name="hide")
-    async def hide(self, ctx):
-        await ctx.channel.set_permissions(ctx.guild.default_role, view_channel=False)
-        await self.bot.reply(ctx, UI.status("Channel hidden from `@everyone`."))
-
-    @commands.command(name="unhide")
-    async def unhide(self, ctx):
-        await ctx.channel.set_permissions(ctx.guild.default_role, view_channel=True)
-        await self.bot.reply(ctx, UI.status("Channel visible to `@everyone`."))
-
-    @commands.command(name="chnl")
-    async def create_chnl(self, ctx, *, name: str):
-        ch = await ctx.guild.create_text_channel(name)
-        await self.bot.reply(ctx, UI.status(f"Created channel {ch.mention}"))
-
-    @commands.command(name="role")
-    async def create_role(self, ctx, *, name: str):
-        r = await ctx.guild.create_role(name=name)
-        await self.bot.reply(ctx, UI.status(f"Created role `{r.name}` (`{r.id}`)"))
-
-    @commands.command(name="roleperms")
-    async def roleperms(self, ctx, guild_id: int, role_id: int):
-        g = self.bot.get_guild(guild_id)
-        r = g.get_role(role_id) if g else None
-        if not r:
-            return await self.bot.reply(ctx, UI.status("Role not found.", False))
-        perms = [name for name, val in r.permissions if val]
-        await self.bot.reply(ctx, UI.card(f"Role Perms ▸ {r.name}", [("Enabled", ", ".join(f"`{p}`" for p in perms[:25]) or "None")], icon="gear"))
-
-    @commands.command(name="nuke")
-    async def nuke(self, ctx):
-        pos = ctx.channel.position
-        new_ch = await ctx.channel.clone(reason="Channel nuke")
-        await ctx.channel.delete()
-        await new_ch.edit(position=pos)
-        await new_ch.send(UI.status("Channel nuked & recreated."))
 
     @commands.command(name="clear")
     async def clear(self, ctx, amount: int = 10):
         deleted = 0
-        async for m in ctx.channel.history(limit=amount + 1):
-            if m.author.id == self.bot.user.id:
+        async for msg in ctx.channel.history(limit=amount + 1):
+            if msg.author.id == self.bot.user.id:
                 try:
-                    await m.delete()
+                    await msg.delete()
                     deleted += 1
-                    await asyncio.sleep(0.3)
                 except Exception:
                     pass
-        await ctx.send(UI.status(f"Cleared `{deleted}` of your messages."), delete_after=4)
+        await ctx.send(UI.status(f"Deleted `{deleted}` of your messages."), delete_after=4)
 
-    @commands.command(name="spam")
-    async def spam(self, ctx, amount: int, *, text: str):
-        await ctx.message.delete()
-        for _ in range(min(amount, 25)):
-            await ctx.send(text)
-            await asyncio.sleep(0.6)
+    @commands.command(name="ban")
+    async def ban(self, ctx, member: discord.Member, *, reason: str = "Banned"):
+        await member.ban(reason=reason)
+        await self.bot.reply(ctx, UI.status(f"Banned {member.mention}."))
 
-    @commands.command(name="dm")
-    async def dm_user(self, ctx, user: discord.User, *, text: str):
-        await user.send(text)
-        await self.bot.reply(ctx, UI.status(f"Sent DM to `{user}`."))
+    @commands.command(name="kick")
+    async def kick(self, ctx, member: discord.Member, *, reason: str = "Kicked"):
+        await member.kick(reason=reason)
+        await self.bot.reply(ctx, UI.status(f"Kicked {member.mention}."))
 
-    @commands.command(name="transcript")
-    async def transcript(self, ctx, limit: int = 50):
-        lines = []
-        async for m in ctx.channel.history(limit=min(limit, 500), oldest_first=True):
-            ts = m.created_at.strftime("%Y-%m-%d %H:%M")
-            lines.append(f"[{ts}] {m.author}: {m.content}")
-        buf = io.BytesIO("\n".join(lines).encode("utf-8"))
-        await self.bot.reply(ctx, UI.status(f"Exported `{len(lines)}` messages."), file=discord.File(buf, "transcript.txt"))
+    @commands.command(name="hide")
+    async def hide(self, ctx):
+        if not ctx.guild:
+            return await self.bot.reply(ctx, UI.status("Use this inside a server.", False))
+        await ctx.channel.set_permissions(ctx.guild.default_role, view_channel=False)
+        await self.bot.reply(ctx, UI.status("Channel hidden."))
 
-    @commands.command(name="spamhook")
-    async def spamhook(self, ctx, url: str, name: str, count: int, *, text: str):
-        self.hook_stop = False
-        await self.bot.reply(ctx, UI.status(f"Sending `{min(count, 25)}` webhook messages..."))
-        async with aiohttp.ClientSession() as s:
-            for _ in range(min(count, 25)):
-                if self.hook_stop:
-                    break
-                await s.post(url, json={"username": name, "content": text})
-                await asyncio.sleep(0.7)
+    @commands.command(name="unhide")
+    async def unhide(self, ctx):
+        if not ctx.guild:
+            return await self.bot.reply(ctx, UI.status("Use this inside a server.", False))
+        await ctx.channel.set_permissions(ctx.guild.default_role, view_channel=True)
+        await self.bot.reply(ctx, UI.status("Channel unhidden."))
 
-    @commands.command(name="stopspamhook")
-    async def stopspamhook(self, ctx):
-        self.hook_stop = True
-        await self.bot.reply(ctx, UI.status("Webhook sender stopped."))
+    @commands.command(name="csrv", aliases=["cloneserver"])
+    async def csrv(self, ctx, source_id: int, target_id: int):
+        src = self.bot.get_guild(source_id)
+        dst = self.bot.get_guild(target_id)
+        if not src or not dst:
+            return await self.bot.reply(ctx, UI.status("Invalid source or target server ID.", False))
+
+        await self.bot.reply(ctx, UI.status(f"Cloning **{src.name}** → **{dst.name}**..."))
+
+        # 1. Clear target channels
+        for ch in list(dst.channels):
+            try:
+                await ch.delete()
+                await asyncio.sleep(0.3)
+            except Exception:
+                pass
+
+        # 2. Clear target roles
+        for role in list(dst.roles):
+            if role.is_default() or role.managed:
+                continue
+            try:
+                await role.delete()
+                await asyncio.sleep(0.3)
+            except Exception:
+                pass
+
+        # 3. Clone roles (bottom to top)
+        role_map: dict[int, discord.Role] = {src.default_role.id: dst.default_role}
+        for role in sorted(src.roles, key=lambda r: r.position):
+            if role.is_default() or role.managed:
+                continue
+            try:
+                new_role = await dst.create_role(
+                    name=role.name,
+                    permissions=role.permissions,
+                    colour=role.colour,
+                    hoist=role.hoist,
+                    mentionable=role.mentionable,
+                )
+                role_map[role.id] = new_role
+                await asyncio.sleep(0.35)
+            except Exception:
+                pass
+
+        def map_overwrites(channel) -> dict:
+            overwrites = {}
+            for target, ow in channel.overwrites.items():
+                if isinstance(target, discord.Role) and target.id in role_map:
+                    overwrites[role_map[target.id]] = ow
+            return overwrites
+
+        # 4. Clone categories
+        cat_map: dict[int, discord.CategoryChannel] = {}
+        for cat in sorted(src.categories, key=lambda c: c.position):
+            try:
+                new_cat = await dst.create_category(
+                    name=cat.name,
+                    overwrites=map_overwrites(cat),
+                )
+                cat_map[cat.id] = new_cat
+                await asyncio.sleep(0.35)
+            except Exception:
+                pass
+
+        # 5. Clone text & voice channels
+        for ch in sorted(src.channels, key=lambda c: c.position):
+            if isinstance(ch, discord.CategoryChannel):
+                continue
+            parent = cat_map.get(ch.category_id)
+            ow = map_overwrites(ch)
+            try:
+                if isinstance(ch, discord.TextChannel):
+                    await dst.create_text_channel(
+                        name=ch.name,
+                        category=parent,
+                        topic=ch.topic,
+                        slowmode_delay=ch.slowmode_delay,
+                        nsfw=ch.nsfw,
+                        overwrites=ow,
+                    )
+                elif isinstance(ch, discord.VoiceChannel):
+                    await dst.create_voice_channel(
+                        name=ch.name,
+                        category=parent,
+                        user_limit=ch.user_limit,
+                        overwrites=ow,
+                    )
+                await asyncio.sleep(0.35)
+            except Exception:
+                pass
+
+        # 6. Clone server name & icon
+        try:
+            icon_bytes = await src.icon.read() if src.icon else None
+            await dst.edit(name=src.name, icon=icon_bytes)
+        except Exception:
+            pass
+
+        try:
+            await self.bot.reply(ctx, UI.status(f"Finished cloning **{src.name}**!"))
+        except Exception:
+            pass
 
     @commands.command(name="vcjoin")
     async def vcjoin(self, ctx, channel_id: int):
         ch = self.bot.get_channel(channel_id)
         if not isinstance(ch, discord.VoiceChannel):
             return await self.bot.reply(ctx, UI.status("Invalid voice channel ID.", False))
-        await ch.connect()
-        await self.bot.reply(ctx, UI.status(f"Joined VC `{ch.name}`."))
+        await ch.guild.change_voice_state(channel=ch, self_mute=True, self_deaf=True)
+        await self.bot.reply(ctx, UI.status(f"Joined **{ch.name}**."))
 
     @commands.command(name="vcleave")
     async def vcleave(self, ctx):
-        if ctx.voice_client:
-            await ctx.voice_client.disconnect()
-            return await self.bot.reply(ctx, UI.status("Left voice channel."))
-        await self.bot.reply(ctx, UI.status("Not connected to a voice channel.", False))
+        if not ctx.guild:
+            return await self.bot.reply(ctx, UI.status("Use this inside a server.", False))
+        await ctx.guild.change_voice_state(channel=None)
+        await self.bot.reply(ctx, UI.status("Disconnected from VC."))
 
     @commands.command(name="vckick")
     async def vckick(self, ctx, member: discord.Member):
-        await member.move_to(None)
-        await self.bot.reply(ctx, UI.status(f"Disconnected `{member}` from VC."))
+        await member.edit(voice_channel=None)
+        await self.bot.reply(ctx, UI.status(f"Disconnected {member.mention} from VC."))
 
     @commands.command(name="vcmute")
     async def vcmute(self, ctx, member: discord.Member):
         await member.edit(mute=True)
-        await self.bot.reply(ctx, UI.status(f"Server-muted `{member}`."))
+        await self.bot.reply(ctx, UI.status(f"Server-muted {member.mention}."))
 
     @commands.command(name="vcunmute")
     async def vcunmute(self, ctx, member: discord.Member):
         await member.edit(mute=False)
-        await self.bot.reply(ctx, UI.status(f"Unmuted `{member}`."))
+        await self.bot.reply(ctx, UI.status(f"Unmuted {member.mention}."))
 
     @commands.command(name="vcdeafen")
     async def vcdeafen(self, ctx, member: discord.Member):
         await member.edit(deafen=True)
-        await self.bot.reply(ctx, UI.status(f"Server-deafened `{member}`."))
+        await self.bot.reply(ctx, UI.status(f"Server-deafened {member.mention}."))
 
     @commands.command(name="vcundeafen")
     async def vcundeafen(self, ctx, member: discord.Member):
         await member.edit(deafen=False)
-        await self.bot.reply(ctx, UI.status(f"Undeafened `{member}`."))
+        await self.bot.reply(ctx, UI.status(f"Undeafened {member.mention}."))
 
     @commands.command(name="vcmove")
     async def vcmove(self, ctx, member: discord.Member, channel_id: int):
         ch = self.bot.get_channel(channel_id)
-        await member.move_to(ch)
-        await self.bot.reply(ctx, UI.status(f"Moved `{member}` to `{ch.name}`."))
+        if not isinstance(ch, discord.VoiceChannel):
+            return await self.bot.reply(ctx, UI.status("Invalid voice channel ID.", False))
+        await member.edit(voice_channel=ch)
+        await self.bot.reply(ctx, UI.status(f"Moved {member.mention} to **{ch.name}**."))
 
     @commands.command(name="vcmoveall")
     async def vcmoveall(self, ctx, from_id: int, to_id: int):
-        src, dst = self.bot.get_channel(from_id), self.bot.get_channel(to_id)
+        src = self.bot.get_channel(from_id)
+        dst = self.bot.get_channel(to_id)
+        if not isinstance(src, discord.VoiceChannel) or not isinstance(dst, discord.VoiceChannel):
+            return await self.bot.reply(ctx, UI.status("Invalid voice channel IDs.", False))
+        count = 0
         for m in list(src.members):
-            await m.move_to(dst)
-        await self.bot.reply(ctx, UI.status(f"Moved all members from `{src.name}` → `{dst.name}`."))
+            try:
+                await m.edit(voice_channel=dst)
+                count += 1
+            except Exception:
+                pass
+        await self.bot.reply(ctx, UI.status(f"Moved `{count}` members to **{dst.name}**."))
 
     @commands.command(name="vclimit")
     async def vclimit(self, ctx, limit: int, channel_id: int):
         ch = self.bot.get_channel(channel_id)
-        await ch.edit(user_limit=limit)
-        await self.bot.reply(ctx, UI.status(f"Set user limit of `{ch.name}` to `{limit}`."))
+        if not isinstance(ch, discord.VoiceChannel):
+            return await self.bot.reply(ctx, UI.status("Invalid voice channel ID.", False))
+        await ch.edit(user_limit=max(0, min(99, limit)))
+        await self.bot.reply(ctx, UI.status(f"Set **{ch.name}** limit to `{limit}`."))
 
 
 async def setup(bot):
