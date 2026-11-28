@@ -10,24 +10,27 @@ import discord
 from discord.ext import commands
 from utils.storage import load_config, AccountStore
 from utils.theme import UI
-from utils.licensing import verify_key, LicenseError
 
 init(autoreset=True)
 
 
 class NovaBot(commands.Bot):
-    def __init__(self, account_num: int, prefix: str, owner_id: str | None, license_key: str):
+    def __init__(self, account_num: int, prefix: str, owner_id: str | None):
         super().__init__(command_prefix=prefix, self_bot=True, help_command=None)
         self.account_num = account_num
-        self.license_key = license_key
-        self.license_claims = verify_key(license_key)
+        self.license_claims = {
+            "product": "nova-selfbot",
+            "plan": "lifetime",
+            "sub": None,
+            "exp": None,
+            "jti": "LIFETIME-NOLIC",
+        }
         self.owner_id_override = int(owner_id) if owner_id and str(owner_id).isdigit() else None
         self.store = AccountStore(account_num)
         self.start_time = time.time()
         self.snipes: dict[int, list[dict]] = {}
         self.esnipes: dict[int, list[dict]] = {}
         self.ghost_pings: dict[int, list[dict]] = {}
-        self._watcher_started = False
 
     def is_owner_user(self, user_id: int) -> bool:
         if self.user and user_id == self.user.id:
@@ -56,32 +59,12 @@ class NovaBot(commands.Bot):
                 print(f"{Fore.RED}[Account {self.account_num}] Failed {ext}: {exc}{Style.RESET_ALL}")
 
     async def on_ready(self):
-        try:
-            self.license_claims = verify_key(self.license_key, expected_user_id=self.user.id)
-        except LicenseError as exc:
-            print(f"{Fore.RED}[Account {self.account_num}] LICENSE ERROR: {exc}{Style.RESET_ALL}")
-            await self.close()
-            return
-
-        if not self._watcher_started:
-            self._watcher_started = True
-            asyncio.create_task(self._license_watcher())
-
+        self.license_claims["sub"] = str(self.user.id)
         print(
             f"{Fore.GREEN}[Nova Selfbot 5.3] Online as {self.user} "
-            f"(ID: {self.user.id}) | Plan: {self.license_claims['plan'].upper()} "
+            f"(ID: {self.user.id}) | Plan: LIFETIME "
             f"| Guilds: {len(self.guilds)} | Prefix: {self.command_prefix}{Style.RESET_ALL}"
         )
-
-    async def _license_watcher(self):
-        while not self.is_closed():
-            await asyncio.sleep(600)
-            try:
-                verify_key(self.license_key, expected_user_id=self.user.id)
-            except LicenseError as exc:
-                print(f"{Fore.RED}[Account {self.account_num}] LICENSE EXPIRED: {exc}{Style.RESET_ALL}")
-                await self.close()
-                return
 
     async def on_message(self, message: discord.Message):
         if not self.is_owner_user(message.author.id):
@@ -158,13 +141,8 @@ def register_core(bot: NovaBot):
         os.execv(sys.executable, [sys.executable] + sys.argv)
 
 
-async def run_account(account_num: int, token: str, prefix: str, owner_id: str | None, license_key: str):
-    try:
-        bot = NovaBot(account_num, prefix, owner_id, license_key)
-    except LicenseError as exc:
-        print(f"{Fore.RED}[Account {account_num}] LICENSE ERROR: {exc}{Style.RESET_ALL}")
-        return
-
+async def run_account(account_num: int, token: str, prefix: str, owner_id: str | None):
+    bot = NovaBot(account_num, prefix, owner_id)
     register_core(bot)
     try:
         await bot.start(token.strip())
@@ -179,7 +157,7 @@ async def main():
     if not t1 or t1 == "PASTE_YOUR_DISCORD_TOKEN_HERE":
         print(f"{Fore.RED}[ERROR] Configure token_1 in config.json first.{Style.RESET_ALL}")
         return
-    await run_account(1, t1, prefix, cfg.get("user_id_1"), cfg.get("license_key_1", ""))
+    await run_account(1, t1, prefix, cfg.get("user_id_1"))
 
 
 if __name__ == "__main__":
